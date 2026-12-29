@@ -239,10 +239,15 @@ def delete_certificate(
     db: DbSession,
     user: CurrentUser,
     request: Request,
+    ignore_discovery: bool = True,
 ):
+    """`ignore_discovery=false` deletes the tracking row without adding it to
+    discovery_ignores — the next scan is then free to re-import it. Only
+    meaningful for imported/discovered (non-platform-managed) certificates;
+    see certificate_service.delete_certificate."""
     if not has_permission(user.role_name.value, Perm["delete"]):
         raise PermissionDeniedError("You are not authorized to delete certificates")
-    cert_service.delete_certificate(db, certificate_id, user=user)
+    cert_service.delete_certificate(db, certificate_id, user=user, ignore_future_discovery=ignore_discovery)
     return {"certificate_id": certificate_id, "deleted": True}
 
 

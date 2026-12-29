@@ -122,6 +122,7 @@ export default function CertificateDetailPage() {
   const [tab, setTab] = useState(0)
   const [toast, setToast] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
   const [confirm, setConfirm] = useState<null | 'renew' | 'revoke' | 'deploy' | 'delete' | 'cancel-renewal'>(null)
+  const [ignoreOnDelete, setIgnoreOnDelete] = useState(true)
   const [revokeReason, setRevokeReason] = useState('unspecified')
   const [deployTarget, setDeployTarget] = useState({ server_id: 0, method: 'sftp', target_service: 'nginx' })
   const [editOpen, setEditOpen] = useState(false)
@@ -217,7 +218,10 @@ export default function CertificateDetailPage() {
     mutationFn: async () => {
       if (confirm === 'renew') return api.post(`/certificates/${certId}/renew`, { force: false })
       if (confirm === 'revoke') return api.post(`/certificates/${certId}/revoke`, { reason: revokeReason, delete_after: true })
-      if (confirm === 'delete') return api.delete(`/certificates/${certId}`)
+      if (confirm === 'delete') {
+        const ignore = cert.data?.managed_by_platform ? true : ignoreOnDelete
+        return api.delete(`/certificates/${certId}`, { params: { ignore_discovery: ignore } })
+      }
       if (confirm === 'cancel-renewal') return api.post(`/certificates/${certId}/renewal/cancel`)
       if (confirm === 'deploy') {
         if (!deployTarget.server_id) throw new Error('Select a target server')
@@ -327,8 +331,14 @@ export default function CertificateDetailPage() {
             {can('certificate:revoke') && c.managed_by_platform && !DELETABLE_STATUSES.includes(c.status) && (
               <Button color="error" startIcon={<BlockIcon />} onClick={() => setConfirm('revoke')}>Revoke</Button>
             )}
-            {can('certificate:delete') && DELETABLE_STATUSES.includes(c.status) && (
-              <Button color="error" startIcon={<DeleteForeverIcon />} onClick={() => setConfirm('delete')}>Delete</Button>
+            {can('certificate:delete') && (DELETABLE_STATUSES.includes(c.status) || !c.managed_by_platform) && (
+              <Button
+                color="error"
+                startIcon={<DeleteForeverIcon />}
+                onClick={() => { setIgnoreOnDelete(true); setConfirm('delete') }}
+              >
+                Delete
+              </Button>
             )}
           </>
         }
@@ -808,15 +818,36 @@ export default function CertificateDetailPage() {
         onConfirm={() => action.mutate()}
         onClose={() => setConfirm(null)}
       />
-      <ConfirmDialog
-        open={confirm === 'delete'}
-        title="Permanently delete this certificate?"
-        body="This removes the certificate record and its material (if any) entirely — immediate and irreversible. Only failed, revoked, or archived certificates can be deleted."
-        confirmLabel="Delete"
-        danger
-        onConfirm={() => action.mutate()}
-        onClose={() => setConfirm(null)}
-      />
+      {c.managed_by_platform ? (
+        <ConfirmDialog
+          open={confirm === 'delete'}
+          title="Permanently delete this certificate?"
+          body="This removes the certificate record and its material (if any) entirely — immediate and irreversible. Only failed, revoked, or archived certificates can be deleted."
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => action.mutate()}
+          onClose={() => setConfirm(null)}
+        />
+      ) : (
+        <Dialog open={confirm === 'delete'} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
+          <DialogTitle>Permanently delete this certificate?</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary">
+              This only removes CertMgr&apos;s tracking record — it never touches the actual
+              certificate wherever it&apos;s really deployed. Immediate and irreversible.
+            </Typography>
+            <FormControlLabel
+              sx={{ display: 'block', mt: 1.5 }}
+              control={<Checkbox checked={ignoreOnDelete} onChange={(e) => setIgnoreOnDelete(e.target.checked)} />}
+              label="Keep it out of future discovery scans (recommended — otherwise the next scan just re-imports it)"
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setConfirm(null)}>Cancel</Button>
+            <Button color="error" variant="contained" onClick={() => action.mutate()}>Delete</Button>
+          </DialogActions>
+        </Dialog>
+      )}
       <Dialog open={confirm === 'revoke'} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Revoke certificate</DialogTitle>
         <DialogContent>

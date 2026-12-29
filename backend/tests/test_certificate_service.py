@@ -457,6 +457,34 @@ def test_delete_active_imported_certificate_allowed_and_ignored(db, sample_certi
     assert ignore_row.domain == domain
 
 
+def test_delete_imported_certificate_without_ignoring_future_discovery(db, sample_certificate, admin_user):
+    """ignore_future_discovery=False — the opt-out for when the intent is
+    for the next scan to pick the certificate back up (e.g. removing a
+    duplicate/test row), not permanently disowning it."""
+    from app.models.job import DiscoveryIgnore
+
+    cert = import_certificate(db, cert_data=sample_certificate["cert_pem"],
+                              key_data=sample_certificate["key_pem"])
+    fingerprint = cert.fingerprint_sha256
+
+    delete_certificate(db, cert.id, user=admin_user, ignore_future_discovery=False)
+
+    assert db.query(DiscoveryIgnore).filter(DiscoveryIgnore.fingerprint_sha256 == fingerprint).first() is None
+
+
+def test_bulk_delete_respects_ignore_discovery_option(db, sample_certificate, admin_user):
+    from app.models.job import DiscoveryIgnore
+    from app.services.certificate_service import bulk_action
+
+    cert = import_certificate(db, cert_data=sample_certificate["cert_pem"],
+                              key_data=sample_certificate["key_pem"])
+    fingerprint = cert.fingerprint_sha256
+
+    bulk_action(db, action="delete", ids=[cert.id], user=admin_user, options={"ignore_discovery": False})
+
+    assert db.query(DiscoveryIgnore).filter(DiscoveryIgnore.fingerprint_sha256 == fingerprint).first() is None
+
+
 def test_async_issuance_reconstructs_persisted_hook_config(db, admin_user, monkeypatch, tmp_path):
     """Regression test: async/queued issuance only ever gets a certificate_id
     (see app/tasks/certificates.py), not the original request payload, so

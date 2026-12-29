@@ -6,7 +6,12 @@ import {
   Button,
   Checkbox,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -81,6 +86,7 @@ export default function CertificatesPage() {
   })
   const [selected, setSelected] = useState<number[]>([])
   const [bulkAction, setBulkAction] = useState<null | 'renew' | 'revoke' | 'delete' | 'usage_scan'>(null)
+  const [ignoreOnBulkDelete, setIgnoreOnBulkDelete] = useState(true)
   const [toast, setToast] = useState<{ message: string; severity: 'success' | 'error' } | null>(null)
 
   const params = useMemo(() => ({
@@ -99,10 +105,13 @@ export default function CertificatesPage() {
   })
 
   const bulkMutation = useMutation({
-    mutationFn: (action: 'renew' | 'revoke' | 'delete' | 'usage_scan') =>
-      api.post<{ queued: number; failed: number }>('/certificates/bulk', {
-        action, ids: selected, options: action === 'revoke' ? { reason: 'superseded' } : {},
-      }),
+    mutationFn: (action: 'renew' | 'revoke' | 'delete' | 'usage_scan') => {
+      const options =
+        action === 'revoke' ? { reason: 'superseded' }
+        : action === 'delete' ? { ignore_discovery: ignoreOnBulkDelete }
+        : {}
+      return api.post<{ queued: number; failed: number }>('/certificates/bulk', { action, ids: selected, options })
+    },
     onSuccess: (res) => {
       const { queued, failed } = res.data
       // The endpoint always returns 200 even when every item failed — it
@@ -398,15 +407,31 @@ export default function CertificatesPage() {
         onConfirm={() => bulkMutation.mutate('revoke')}
         onClose={() => setBulkAction(null)}
       />
-      <ConfirmDialog
-        open={bulkAction === 'delete'}
-        title={`Permanently delete ${selected.length} certificate(s)?`}
-        body="Removes the certificate record and material (if any) entirely — immediate and irreversible. Only failed, revoked, or archived certificates can be deleted; any active/in-progress ones selected will be skipped and reported as failed."
-        confirmLabel="Delete"
-        danger
-        onConfirm={() => bulkMutation.mutate('delete')}
-        onClose={() => setBulkAction(null)}
-      />
+      <Dialog open={bulkAction === 'delete'} onClose={() => setBulkAction(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Permanently delete {selected.length} certificate(s)?</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary">
+            Removes the certificate record and material (if any) entirely — immediate and
+            irreversible. Platform-issued certificates must be failed/revoked/archived first;
+            any still active/in-progress will be skipped and reported as failed. Imported or
+            discovered certificates can be removed regardless of status — this only drops
+            CertMgr's tracking record, never the real certificate wherever it's deployed.
+          </Typography>
+          {(data?.items ?? []).some((c) => selected.includes(c.id) && !c.managed_by_platform) && (
+            <FormControlLabel
+              sx={{ display: 'block', mt: 1.5 }}
+              control={
+                <Checkbox checked={ignoreOnBulkDelete} onChange={(e) => setIgnoreOnBulkDelete(e.target.checked)} />
+              }
+              label="Keep imported/discovered ones out of future discovery scans (recommended)"
+            />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setBulkAction(null)}>Cancel</Button>
+          <Button color="error" variant="contained" onClick={() => bulkMutation.mutate('delete')}>Delete</Button>
+        </DialogActions>
+      </Dialog>
       <ConfirmDialog
         open={bulkAction === 'usage_scan'}
         title={`Run usage discovery for ${selected.length} certificate(s)?`}

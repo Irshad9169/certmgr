@@ -37,6 +37,7 @@ Common codes: `UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`,
 | POST | `/certificates/import/paths` | Server-side import from paths |
 | POST | `/certificates/bulk` | `{action: renew\|revoke\|deploy\|issue\|delete\|usage_scan, ids: [...], options}` |
 | GET | `/certificates/{id}/download/{fmt}` | `zip\|pem\|key\|chain\|fullchain\|pfx` (audited; key gated) |
+| DELETE | `/certificates/{id}?ignore_discovery=` | Delete (default `true`: for imported/discovered certs, records the fingerprint in discovery_ignores so a future scan doesn't re-import it; pass `false` to let a scan pick it back up) |
 | GET | `/certificates/{id}/executions` | Execution history with logs |
 | POST | `/certificates/{id}/favorite` · `/tags` | Favorites / tags |
 | POST | `/certificates/wizard/validate/*` | Step-level wizard validation |

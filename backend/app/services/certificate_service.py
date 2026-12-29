@@ -823,7 +823,8 @@ _DELETABLE_STATUSES = {
 }
 
 
-def delete_certificate(db: Session, certificate_id: int, *, user: User | None = None) -> None:
+def delete_certificate(db: Session, certificate_id: int, *, user: User | None = None,
+                       ignore_future_discovery: bool = True) -> None:
     """Permanently remove a certificate row.
 
     Platform-managed (CertMgr-issued) certificates: failed/revoked/archived
@@ -834,9 +835,13 @@ def delete_certificate(db: Session, certificate_id: int, *, user: User | None = 
     CertMgr was never the issuing/renewal authority for these — the row is
     just a tracking record, so removing it only stops CertMgr from
     monitoring it, never touches the actual certificate wherever it's
-    really deployed. Also records the fingerprint in discovery_ignores so
-    a future discovery scan doesn't just re-import the same file again
-    (see app/services/discovery_service.py).
+    really deployed. By default (ignore_future_discovery=True) this also
+    records the fingerprint in discovery_ignores so a future discovery
+    scan doesn't just re-import the same file again (see
+    app/services/discovery_service.py) — pass False to delete without
+    that, if the intent is for the next scan to pick it back up (e.g.
+    removing a one-off duplicate/test row, not permanently disowning the
+    certificate).
 
     Related rows (domains, executions, deployments, backups, health checks,
     tags) cascade at the DB level; every FK referencing certificates.id
@@ -855,7 +860,7 @@ def delete_certificate(db: Session, certificate_id: int, *, user: User | None = 
         except Exception as exc:  # noqa: BLE001
             logger.warning("File cleanup during delete failed: %s", exc)
 
-    if not cert.managed_by_platform and cert.fingerprint_sha256:
+    if ignore_future_discovery and not cert.managed_by_platform and cert.fingerprint_sha256:
         from app.models.job import DiscoveryIgnore
 
         already_ignored = (
@@ -1095,7 +1100,8 @@ def _bulk_execute(db, action: str, cert_id: int, user, options: dict) -> None:
         deploy_certificate(db, certificate_id=cert_id, server_id=server_id,
                            template_id=template_id, user=user)
     elif action == "delete":
-        delete_certificate(db, cert_id, user=user)
+        delete_certificate(db, cert_id, user=user,
+                           ignore_future_discovery=options.get("ignore_discovery", True))
     elif action == "usage_scan":
         from app.services.certificate_usage_service import start_scan
 

@@ -645,6 +645,32 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.0] — 2026-12-29 — Choice to skip the discovery ignore-list on delete
+
+Deleting an imported/discovered certificate always added its fingerprint
+to `discovery_ignores` (so the next scan wouldn't just re-import the
+same file) with no way to opt out — if the intent was just to clean up
+a duplicate/test row rather than permanently disown the certificate,
+there was no way to let the next scan pick it back up.
+
+### Added
+- `DELETE /certificates/{id}?ignore_discovery=false` and
+  `POST /certificates/bulk {"action": "delete", "options": {"ignore_discovery": false}}`
+  — opt out of the ignore-list entry. Defaults to `true`, matching
+  existing behavior. Only meaningful for imported/discovered
+  certificates; platform-issued ones never used this table.
+- Frontend: deleting an imported/discovered certificate (single or bulk)
+  now shows a checkbox — "Keep it out of future discovery scans" —
+  checked by default, instead of silently always ignoring it. Also
+  fixed: the certificate detail page's Delete button was hidden for any
+  non-platform-managed certificate outside
+  failed/revoked/archived status, even though the backend always
+  allowed deleting those regardless of status — bulk delete was the only
+  reachable path for an active imported/discovered certificate before
+  this fix.
+
+---
+
 ## [Unreleased] — Planned
 
 - SSO: LDAP/AD, OpenID Connect, OAuth2, SAML (settings scaffolding exists).
