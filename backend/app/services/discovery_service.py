@@ -385,6 +385,42 @@ def _record_sighting(db: Session, host: str, port: int, der: bytes, run: Discove
         ))
         if latest is not None:
             logs.append(f"ROTATED cert at {host}:{port} (was cert #{latest.certificate_id}, now #{certificate.id})")
+            db.flush()
+            _archive_if_fully_superseded(db, latest.certificate_id, logs)
+
+
+def _archive_if_fully_superseded(db: Session, old_certificate_id: int, logs: list[str]) -> None:
+    """A network-scan-discovered certificate (never platform-managed, never
+    manually imported — purely something a scan found) that's just been
+    rotated out at one host:port may still be the live cert at others it
+    was also sighted at (shared across a load-balanced pool, say). Archive
+    it only once none of its known (host, port) sightings are current
+    anymore — otherwise an old row that's still genuinely in use elsewhere
+    would be incorrectly archived. Left for a platform-managed or imported
+    certificate to handle deliberately (e.g. via Revoke) — a host
+    presenting an unexpected certificate there is a signal worth keeping
+    visible, not something to silently clean up."""
+    old_cert = db.query(Certificate).filter(Certificate.id == old_certificate_id).first()
+    if (old_cert is None or old_cert.provider_name != "network-scan"
+            or old_cert.status == CertificateStatus.ARCHIVED.value):
+        return
+    sighted_at = (
+        db.query(NetworkCertificateSighting.host, NetworkCertificateSighting.port)
+        .filter(NetworkCertificateSighting.certificate_id == old_certificate_id)
+        .distinct()
+        .all()
+    )
+    for host, port in sighted_at:
+        latest = (
+            db.query(NetworkCertificateSighting)
+            .filter(NetworkCertificateSighting.host == host, NetworkCertificateSighting.port == port)
+            .order_by(NetworkCertificateSighting.id.desc())
+            .first()
+        )
+        if latest is not None and latest.certificate_id == old_certificate_id:
+            return  # still the live cert somewhere it was seen
+    old_cert.status = CertificateStatus.ARCHIVED.value
+    logs.append(f"ARCHIVED cert #{old_certificate_id} (superseded everywhere it was seen)")
 
 
 def run_ct_monitor(

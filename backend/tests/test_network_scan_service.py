@@ -162,6 +162,53 @@ def test_cert_rotation_at_same_endpoint_preserves_history(db, tls_server):
     assert sightings[1].certificate_id != original_cert.id
 
 
+def test_rotation_archives_old_cert_once_fully_superseded(db, tls_server):
+    """A network-scan-discovered cert seen at exactly one (host, port) that
+    then rotates to a different cert there is no longer being served
+    anywhere CertMgr knows of — archive it automatically instead of
+    leaving a stale duplicate sitting in the inventory forever."""
+    run_network_scan(db, targets=["127.0.0.1"], ports=[tls_server.port], concurrency=2, timeout_seconds=2)
+    original_cert = db.query(Certificate).filter(Certificate.provider_name == "network-scan").one()
+    assert original_cert.status == "active"
+
+    _, new_cert_pem, new_key_pem = _generate_self_signed(["*.rotated.example.com"])
+    tls_server.update_cert(new_cert_pem, new_key_pem)
+    run = run_network_scan(db, targets=["127.0.0.1"], ports=[tls_server.port], concurrency=2, timeout_seconds=2)
+
+    db.refresh(original_cert)
+    assert original_cert.status == "archived"
+    assert f"ARCHIVED cert #{original_cert.id}" in run.log
+
+    new_cert = db.query(Certificate).filter(Certificate.id != original_cert.id,
+                                            Certificate.provider_name == "network-scan").one()
+    assert new_cert.is_wildcard is True
+    assert new_cert.domain == "*.rotated.example.com"
+
+
+def test_rotation_keeps_cert_active_if_still_served_elsewhere(db, tmp_path):
+    """The same certificate shared across two endpoints (e.g. a
+    load-balanced pool) rotating away at only one of them must not be
+    archived — it's still genuinely live at the other."""
+    _, shared_cert_pem, shared_key_pem = _generate_self_signed(["shared.example.com"])
+    server_a = _LocalTLSServer(tmp_path, shared_cert_pem, shared_key_pem)
+    server_b = _LocalTLSServer(tmp_path, shared_cert_pem, shared_key_pem)
+    try:
+        run_network_scan(db, targets=["127.0.0.1"], ports=[server_a.port, server_b.port],
+                         concurrency=2, timeout_seconds=2)
+        shared_cert = db.query(Certificate).filter(Certificate.provider_name == "network-scan").one()
+
+        _, new_cert_pem, new_key_pem = _generate_self_signed(["rotated-a.example.com"])
+        server_a.update_cert(new_cert_pem, new_key_pem)
+        run_network_scan(db, targets=["127.0.0.1"], ports=[server_a.port, server_b.port],
+                         concurrency=2, timeout_seconds=2)
+
+        db.refresh(shared_cert)
+        assert shared_cert.status == "active"  # still served at server_b
+    finally:
+        server_a.stop()
+        server_b.stop()
+
+
 def test_closed_port_yields_no_certificate(db):
     # Nothing listens here — connection should fail fast and cleanly, not raise.
     run = run_network_scan(db, targets=["127.0.0.1"], ports=[1], concurrency=2, timeout_seconds=1)

@@ -207,7 +207,7 @@ export default function CertificatesPage() {
               onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}
             >
               <MenuItem value="">All</MenuItem>
-              {['active', 'expiring', 'expired', 'revoked', 'failed', 'issuing'].map((s) => (
+              {['active', 'expiring', 'expired', 'renewing', 'discovered', 'revoked', 'failed', 'archived'].map((s) => (
                 <MenuItem key={s} value={s}>{s}</MenuItem>
               ))}
             </Select>
@@ -320,9 +320,11 @@ export default function CertificatesPage() {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {cert.sans.join(', ')}
-                    </Typography>
+                    <Tooltip title={cert.sans.length > 1 ? cert.sans.join(', ') : ''}>
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {cert.sans.join(', ')}
+                      </Typography>
+                    </Tooltip>
                   </TableCell>
                   <TableCell>
                     <Chip

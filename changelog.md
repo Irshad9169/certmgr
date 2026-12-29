@@ -645,6 +645,33 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.1] — 2026-12-29 — Archive superseded network-scan certs on rotation
+
+A host rotating from a single-domain certificate to a wildcard or
+multi-SAN one was already tracked correctly as a new Certificate row
+with the full wildcard/SAN coverage — but the old, now-superseded row
+was left behind untouched forever, as a stale active duplicate
+cluttering the inventory.
+
+### Added
+- `discovery_service._archive_if_fully_superseded()` — on a network-scan
+  rotation, the old certificate is archived once none of the
+  `(host, port)` pairs it was ever sighted at still serve it. A
+  certificate shared across multiple endpoints (e.g. a load-balanced
+  pool) that only rotates at one of them stays active — it's still
+  genuinely live at the others. Only applies to certificates discovered
+  purely via network scan; a platform-managed or imported certificate
+  presenting unexpectedly different material at a known host is left
+  alone, since that's a signal worth investigating, not noise to clean
+  up.
+- Frontend: `archived`/`renewing`/`discovered` added to the Certificates
+  list status filter (previously only active/expiring/expired/revoked/
+  failed, plus a stale `issuing` option that was never a real status),
+  and the SANs column now shows the full list in a tooltip instead of
+  only whatever fits before the CSS ellipsis.
+
+---
+
 ## [1.7.0] — 2026-12-29 — Choice to skip the discovery ignore-list on delete
 
 Deleting an imported/discovered certificate always added its fingerprint

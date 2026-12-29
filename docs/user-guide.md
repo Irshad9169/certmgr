@@ -93,7 +93,13 @@ Three independent discovery mechanisms, all from the Discovery page:
   answers "what's reachable," including self-signed or internal-CA
   certificates nobody registered with CertMgr. Admin-only (touches
   infrastructure outside CertMgr's control). Manual trigger or the weekly
-  schedule against admin-configured targets.
+  schedule against admin-configured targets. A host presenting a new
+  certificate (e.g. rotated to a wildcard or multi-SAN cert) is tracked
+  as a new row with the full wildcard/SAN coverage, and the old row is
+  automatically archived once it's no longer being served anywhere else
+  CertMgr has seen it — never for a platform-managed or imported
+  certificate, where an unexpected certificate at a known host is a
+  signal worth keeping visible, not something to clean up silently.
 - **CT monitoring** — queries crt.sh (free, public, no API key) for
   admin-configured domains and surfaces certificates issued for them,
   including ones never deployed anywhere — answers "what's been *issued*,"
