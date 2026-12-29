@@ -65,6 +65,14 @@ validated by actually parsing it (X.509/PKCS12/PEM chain extraction) before
 anything is written to disk — an unrecognized certificate, key, or chain file
 is rejected outright, not stored.
 
+On the Import page, **Fetch from GoDaddy** pulls one already-issued certificate
+by domain or certificate ID (requires `godaddy.api_key`/`godaddy.api_secret`
+in Settings). **Sync all from GoDaddy** instead lists every currently-issued,
+non-revoked certificate visible to that API key and imports whichever ones
+CertMgr doesn't already track — already-imported certificates (matched by
+fingerprint) are skipped rather than duplicated, and the result reports how
+many were imported, skipped, or failed.
+
 ## Deploy to a server
 
 1. Add the server (hostname/IP, env, SSH auth method, cert directory, web server).

@@ -89,6 +89,15 @@ class GoDaddyImportRequest(BaseModel):
     auto_renew: bool = False
 
 
+class GoDaddySyncRequest(BaseModel):
+    """Pull every currently-issued, non-revoked certificate visible to the
+    configured GoDaddy API key and import whichever ones aren't already
+    tracked in CertMgr."""
+
+    environment: str = "production"
+    auto_renew: bool = False
+
+
 class CertificateOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

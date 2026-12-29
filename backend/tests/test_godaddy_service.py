@@ -12,7 +12,7 @@ from conftest import _generate_self_signed
 
 from app.core.exceptions import NotFoundError, ValidationAppError
 from app.models.certificate import Certificate
-from app.services.godaddy_service import fetch_certificate_from_godaddy
+from app.services.godaddy_service import fetch_certificate_from_godaddy, sync_all_from_godaddy
 from app.services.settings_service import set_setting
 
 
@@ -172,6 +172,111 @@ def test_fetch_combines_intermediate_and_cross_into_chain(db, monkeypatch):
     assert intermediate_pem.decode().strip() in chain_content
     assert cross_pem.decode().strip() in chain_content
     assert root_pem.decode().strip() not in chain_content  # root is deliberately excluded from the served chain
+
+
+def test_sync_all_imports_every_live_certificate(db, monkeypatch):
+    _configure_credentials(db)
+    from app.services.godaddy_client import GoDaddyClient
+
+    candidates = [
+        {"certificateId": "sync-1", "commonName": "sync-one.example.com", "certificateStatus": "ISSUED",
+         "revokedAt": None},
+        {"certificateId": "sync-2", "commonName": "sync-two.example.com", "certificateStatus": "ISSUED",
+         "revokedAt": None},
+    ]
+    monkeypatch.setattr(GoDaddyClient, "list_certificates", lambda self, domain=None: candidates)
+    monkeypatch.setattr(GoDaddyClient, "download_certificate",
+                        lambda self, cert_id: _fake_bundle(f"{cert_id}.example.com"))
+
+    result = sync_all_from_godaddy(db)
+
+    assert result["total_found"] == 2
+    assert result["imported"] == 2
+    assert result["skipped"] == 0
+    assert result["failed"] == 0
+    domains = {c.domain for c in db.query(Certificate).all()}
+    assert {"sync-1.example.com", "sync-2.example.com"} <= domains
+
+
+def test_sync_all_skips_certificates_already_imported(db, monkeypatch):
+    _configure_credentials(db)
+    from app.services.godaddy_client import GoDaddyClient
+
+    candidates = [{"certificateId": "dup-1", "commonName": "dup.example.com",
+                  "certificateStatus": "ISSUED", "revokedAt": None}]
+    monkeypatch.setattr(GoDaddyClient, "list_certificates", lambda self, domain=None: candidates)
+    # Same bundle both times (same fingerprint) — simulates re-syncing without
+    # GoDaddy having reissued anything in between.
+    bundle = _fake_bundle("dup.example.com")
+    monkeypatch.setattr(GoDaddyClient, "download_certificate", lambda self, cert_id: bundle)
+
+    first = sync_all_from_godaddy(db)
+    assert first["imported"] == 1
+
+    second = sync_all_from_godaddy(db)
+    assert second["imported"] == 0
+    assert second["skipped"] == 1
+    assert second["skipped_certificates"][0]["godaddy_certificate_id"] == "dup-1"
+
+
+def test_sync_all_excludes_revoked_candidates(db, monkeypatch):
+    _configure_credentials(db)
+    from app.services.godaddy_client import GoDaddyClient
+
+    candidates = [{"certificateId": "revoked-1", "commonName": "revoked.example.com",
+                  "certificateStatus": "REVOKED", "revokedAt": "2020-01-01T00:00:00.000Z"}]
+    monkeypatch.setattr(GoDaddyClient, "list_certificates", lambda self, domain=None: candidates)
+
+    result = sync_all_from_godaddy(db)
+    assert result["total_found"] == 1
+    assert result["eligible"] == 0
+    assert result["imported"] == 0
+
+
+def test_sync_all_counts_download_failures_without_aborting_the_batch(db, monkeypatch):
+    _configure_credentials(db)
+    from app.services.godaddy_client import GoDaddyClient, GoDaddyError
+
+    candidates = [
+        {"certificateId": "bad-1", "commonName": "bad.example.com", "certificateStatus": "ISSUED",
+         "revokedAt": None},
+        {"certificateId": "good-1", "commonName": "good.example.com", "certificateStatus": "ISSUED",
+         "revokedAt": None},
+    ]
+    monkeypatch.setattr(GoDaddyClient, "list_certificates", lambda self, domain=None: candidates)
+
+    def fake_download(self, cert_id):
+        if cert_id == "bad-1":
+            raise GoDaddyError("boom")
+        return _fake_bundle("good.example.com")
+
+    monkeypatch.setattr(GoDaddyClient, "download_certificate", fake_download)
+
+    result = sync_all_from_godaddy(db)
+    assert result["imported"] == 1
+    assert result["failed"] == 1
+    assert result["failed_certificates"][0]["godaddy_certificate_id"] == "bad-1"
+
+
+def test_sync_all_api_requires_permission(client, role_headers_factory):
+    headers = role_headers_factory("ro_godaddy_sync", "read_only")
+    resp = client.post("/api/v1/certificates/import/godaddy/sync-all", headers=headers, json={})
+    assert resp.status_code == 403
+
+
+def test_sync_all_api_success(client, admin_headers, monkeypatch):
+    import app.services.godaddy_service as godaddy_service_module
+
+    monkeypatch.setattr(
+        godaddy_service_module, "sync_all_from_godaddy",
+        lambda db, **kwargs: {"total_found": 3, "eligible": 2, "imported": 1, "skipped": 1, "failed": 0,
+                              "imported_certificates": [], "skipped_certificates": [], "failed_certificates": []},
+    )
+
+    resp = client.post("/api/v1/certificates/import/godaddy/sync-all", headers=admin_headers, json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["imported"] == 1
+    assert resp.json()["skipped"] == 1
 
 
 def test_import_godaddy_api_requires_permission(client, role_headers_factory):

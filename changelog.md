@@ -645,6 +645,29 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.3] — 2026-12-29 — Bulk-sync certificates from a GoDaddy account
+
+Previously, pulling a certificate from GoDaddy required already knowing its
+domain or certificate ID, one at a time. There was no way to just grab
+everything the configured API key can see.
+
+### Added
+- `sync_all_from_godaddy()` — lists every currently-issued, non-revoked
+  certificate visible to the account's API key (GoDaddy's list endpoint
+  returns the whole account when called without a domain filter) and
+  imports each one via the existing `fetch_certificate_from_godaddy()` /
+  `import_certificate()` path. Certificates already tracked (matched by
+  fingerprint) are skipped, not duplicated or re-imported; a failure on
+  one candidate is logged and counted without aborting the rest of the
+  batch.
+- `POST /certificates/import/godaddy/sync-all` — same permission tier as
+  the existing single-certificate GoDaddy import (`certificate:import`);
+  returns `{total_found, eligible, imported, skipped, failed, ...}`.
+- **Sync all from GoDaddy** button on the Import page, alongside the
+  existing single-domain/certificate-ID fetch.
+
+---
+
 ## [1.7.2] — 2026-12-29 — Fix platform-managed certificates stuck undeletable past expiry
 
 Found at test05: three Let's Encrypt-issued certificates sat with

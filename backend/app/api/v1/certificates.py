@@ -23,6 +23,7 @@ from app.schemas.certificate import (
     CertificateUpdateRequest,
     CloneRequest,
     GoDaddyImportRequest,
+    GoDaddySyncRequest,
     ImportRequest,
     IssueRequestSchema,
     PaginatedCertificates,
@@ -345,6 +346,22 @@ def import_from_godaddy(body: GoDaddyImportRequest, db: DbSession, user: Current
            resource_type="certificate", resource_id=result["certificate_id"], result=AuditResult.SUCCESS,
            ip_address=get_client_ip(request), user_agent=get_user_agent(request),
            details={"godaddy_certificate_id": result["godaddy_certificate_id"]})
+    return result
+
+
+@router.post("/import/godaddy/sync-all")
+def sync_all_from_godaddy(body: GoDaddySyncRequest, db: DbSession, user: CurrentUser, request: Request):
+    if not has_permission(user.role_name.value, Perm["import"]):
+        raise PermissionDeniedError("You are not authorized to import certificates")
+    ensure_not_maintenance(db, operation="import")
+    from app.services.godaddy_service import sync_all_from_godaddy as sync_all
+
+    result = sync_all(db, environment=body.environment, auto_renew=body.auto_renew, user=user)
+    record(db, action="certificate.import.godaddy.sync_all", user_id=user.id, username=user.username,
+           resource_type="certificate", result=AuditResult.SUCCESS,
+           ip_address=get_client_ip(request), user_agent=get_user_agent(request),
+           details={"total_found": result["total_found"], "imported": result["imported"],
+                     "skipped": result["skipped"], "failed": result["failed"]})
     return result
 
 

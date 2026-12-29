@@ -81,6 +81,22 @@ export default function ImportPage() {
     onError: (e) => setToast({ message: apiErrorMessage(e), severity: 'error' }),
   })
 
+  const godaddySyncMutation = useMutation({
+    mutationFn: () =>
+      api.post('/certificates/import/godaddy/sync-all', { environment: godaddyEnvironment }),
+    onSuccess: (res) => {
+      const { total_found, imported, skipped, failed } = res.data as {
+        total_found: number; imported: number; skipped: number; failed: number
+      }
+      setToast({
+        message: `GoDaddy sync: ${imported} imported, ${skipped} already tracked, ${failed} failed (${total_found} found on account)`,
+        severity: failed > 0 ? 'error' : 'success',
+      })
+      qc.invalidateQueries({ queryKey: ['certificates'] })
+    },
+    onError: (e) => setToast({ message: apiErrorMessage(e), severity: 'error' }),
+  })
+
   const setFile = (key: keyof typeof files, f?: File) => setFiles((prev) => ({ ...prev, [key]: f }))
 
   const canSubmit = Boolean(files.pfx || files.certificate) && can('certificate:import')
@@ -234,6 +250,23 @@ export default function ImportPage() {
               GoDaddy never has your private key — this downloads certificate-and-chain only, same as
               importing a cert-only PEM above.
             </Typography>
+
+            <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 2, mt: 1 }}>
+              <Typography variant="subtitle2" gutterBottom>Or pull everything on the account</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                Lists every currently-issued, non-revoked certificate visible to the configured API key and
+                imports whichever ones CertMgr doesn't already track (matched by fingerprint — already-imported
+                certificates are skipped, not duplicated). Uses the Environment selected above.
+              </Typography>
+              <Button
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                disabled={!can('certificate:import') || godaddySyncMutation.isPending}
+                onClick={() => godaddySyncMutation.mutate()}
+              >
+                {godaddySyncMutation.isPending ? 'Syncing…' : 'Sync all from GoDaddy'}
+              </Button>
+            </Box>
           </Box>
         </CardContent>
       </Card>

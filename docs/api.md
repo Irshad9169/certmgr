@@ -35,6 +35,8 @@ Common codes: `UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION_ERROR`, `NOT_FOUND`,
 | POST | `/certificates/{id}/clone` | Clone to new domains |
 | POST | `/certificates/import/upload` | Multipart import (cert/key/chain/pfx) |
 | POST | `/certificates/import/paths` | Server-side import from paths |
+| POST | `/certificates/import/godaddy` | Fetch one already-issued certificate from GoDaddy by `domain` or `certificate_id` (requires `godaddy.api_key`/`godaddy.api_secret` in Settings) |
+| POST | `/certificates/import/godaddy/sync-all` | Fetch every currently-issued, non-revoked certificate visible to the configured GoDaddy API key and import whichever ones aren't already tracked (matched by fingerprint; duplicates are skipped, not re-imported) |
 | POST | `/certificates/bulk` | `{action: renew\|revoke\|deploy\|issue\|delete\|usage_scan, ids: [...], options}` |
 | GET | `/certificates/{id}/download/{fmt}` | `zip\|pem\|key\|chain\|fullchain\|pfx` (audited; key gated) |
 | DELETE | `/certificates/{id}?ignore_discovery=` | Delete (default `true`: for imported/discovered certs, records the fingerprint in discovery_ignores so a future scan doesn't re-import it; pass `false` to let a scan pick it back up) |

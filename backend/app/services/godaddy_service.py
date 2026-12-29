@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundError, ValidationAppError
+from app.core.exceptions import ConflictError, NotFoundError, ValidationAppError
 from app.core.logging import get_logger
 from app.models.user import User
 from app.services.certificate_service import import_certificate
@@ -99,3 +99,50 @@ def fetch_certificate_from_godaddy(
         user=user,
     )
     return {"certificate_id": cert.id, "domain": cert.domain, "godaddy_certificate_id": resolved_id}
+
+
+def sync_all_from_godaddy(
+    db: Session, *, environment: str = "production", auto_renew: bool = False, user: User | None = None,
+) -> dict[str, Any]:
+    """Pull every currently-issued, non-revoked certificate visible to the
+    configured API key and import whichever ones aren't already tracked.
+    GoDaddy's API has no "what's new since last sync" notion, so this always
+    re-lists the whole account and lets import_certificate's own fingerprint
+    check (raises ConflictError) decide what's actually new."""
+    client = _client(db)
+    try:
+        candidates = client.list_certificates()
+    except GoDaddyError as exc:
+        raise ValidationAppError(f"GoDaddy lookup failed: {exc}") from exc
+
+    live = [c for c in candidates if c.get("certificateStatus") in _LIVE_STATUSES and not c.get("revokedAt")]
+
+    imported: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    for cert in live:
+        godaddy_id = cert.get("certificateId")
+        if not godaddy_id:
+            continue
+        try:
+            imported.append(
+                fetch_certificate_from_godaddy(
+                    db, certificate_id=godaddy_id, environment=environment, auto_renew=auto_renew, user=user,
+                )
+            )
+        except ConflictError:
+            skipped.append({"godaddy_certificate_id": godaddy_id, "reason": "already imported"})
+        except Exception as exc:  # noqa: BLE001 — one bad candidate shouldn't abort the rest of the sync
+            logger.warning("GoDaddy sync: failed to import %s: %s", godaddy_id, exc)
+            failed.append({"godaddy_certificate_id": godaddy_id, "error": str(exc)})
+
+    return {
+        "total_found": len(candidates),
+        "eligible": len(live),
+        "imported": len(imported),
+        "skipped": len(skipped),
+        "failed": len(failed),
+        "imported_certificates": imported,
+        "skipped_certificates": skipped,
+        "failed_certificates": failed,
+    }
