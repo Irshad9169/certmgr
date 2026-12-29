@@ -616,6 +616,44 @@ def due_certificates(db: Session, threshold_days: int | None = None) -> list[Cer
     )
 
 
+def _validity_based_status(cert: Certificate) -> str:
+    """ACTIVE/EXPIRING/EXPIRED purely from the certificate's own validity
+    window, ignoring whatever status it currently has. Used wherever a
+    certificate's status needs to reflect reality rather than carry over
+    a stale prior value — a failed renewal, in particular, must not just
+    fall back to ACTIVE/EXPIRING if the certificate's valid_until has
+    actually already passed by the time the renewal gave up (found via a
+    certificate stuck undeletable at test05 2026-12-29: status stayed
+    "active"/"expiring" with Days already negative, and since
+    active/expiring aren't in _DELETABLE_STATUSES, nothing could remove
+    it without revoking first)."""
+    if not cert.valid_until:
+        return CertificateStatus.EXPIRING.value
+    remaining = ensure_aware(cert.valid_until) - utcnow()
+    if remaining.total_seconds() <= 0:
+        return CertificateStatus.EXPIRED.value
+    if remaining.days <= settings.renewal_threshold_days:
+        return CertificateStatus.EXPIRING.value
+    return CertificateStatus.ACTIVE.value
+
+
+def sync_expired_status(db: Session, cert: Certificate) -> None:
+    """Checked lazily on every certificate read (list and detail) —
+    mirrors mark_stale_renewal_failed. A certificate sitting at
+    active/expiring whose valid_until has actually passed (e.g. a failed
+    renewal that predates the _validity_based_status fix above, or simply
+    nothing else ever revisiting it) is corrected to expired. Never
+    touches revoked/failed/archived/renewing — those are deliberate end
+    states or in-flight operations, not something to second-guess purely
+    from the validity window."""
+    if cert.status not in (CertificateStatus.ACTIVE.value, CertificateStatus.EXPIRING.value):
+        return
+    if not cert.valid_until or ensure_aware(cert.valid_until) > utcnow():
+        return
+    cert.status = CertificateStatus.EXPIRED.value
+    db.commit()
+
+
 _STALE_RENEWAL_MINUTES = 60
 
 
@@ -653,11 +691,7 @@ def mark_stale_renewal_failed(db: Session, cert: Certificate) -> None:
         execution.error_message = message
     cert.renewal_status = RenewalStatus.FAILED.value
     cert.renewal_error = message
-    cert.status = (
-        CertificateStatus.ACTIVE.value
-        if cert.valid_until and ensure_aware(cert.valid_until) > utcnow()
-        else CertificateStatus.EXPIRING.value
-    )
+    cert.status = _validity_based_status(cert)
     db.commit()
     logger.warning("certificate #%s renewal marked failed as stale (renewal_status stuck since %s)",
                    cert.id, started_at)
@@ -686,11 +720,7 @@ def cancel_renewal(db: Session, cert: Certificate) -> None:
         execution.error_message = "Cancelled by an administrator."
     cert.renewal_status = RenewalStatus.FAILED.value
     cert.renewal_error = "Cancelled by an administrator."
-    cert.status = (
-        CertificateStatus.ACTIVE.value
-        if cert.valid_until and ensure_aware(cert.valid_until) > utcnow()
-        else CertificateStatus.EXPIRING.value
-    )
+    cert.status = _validity_based_status(cert)
     db.commit()
 
 
@@ -749,7 +779,7 @@ def renew_certificate(db: Session, certificate_id: int, *, force: bool = False,
     else:
         cert.renewal_status = RenewalStatus.FAILED.value
         cert.renewal_error = (result.error or "Unknown renewal error")[:4000]
-        cert.status = CertificateStatus.ACTIVE.value if cert.valid_until and ensure_aware(cert.valid_until) > utcnow() else CertificateStatus.EXPIRING.value
+        cert.status = _validity_based_status(cert)
         execution.status = JobStatus.FAILED.value
         execution.error_message = (result.error or "Unknown renewal error")[:4000]
         record(db, action="certificate.renew", user_id=user.id if user else None,
@@ -819,17 +849,23 @@ def revoke_certificate(db: Session, certificate_id: int, *, reason: str = "unspe
 
 _DELETABLE_STATUSES = {
     CertificateStatus.FAILED.value, CertificateStatus.REVOKED.value,
-    CertificateStatus.ARCHIVED.value,
+    CertificateStatus.ARCHIVED.value, CertificateStatus.EXPIRED.value,
 }
+"""EXPIRED is safe here: due_certificates() (the renewal scheduler's own
+pool) only ever selects active/expiring, never expired — so nothing in
+the platform's renewal automation depends on an expired certificate
+still being around."""
 
 
 def delete_certificate(db: Session, certificate_id: int, *, user: User | None = None,
                        ignore_future_discovery: bool = True) -> None:
     """Permanently remove a certificate row.
 
-    Platform-managed (CertMgr-issued) certificates: failed/revoked/archived
-    only — never active/issuing/renewing, to avoid deleting something the
-    platform's own renewal automation still relies on.
+    Platform-managed (CertMgr-issued) certificates: failed/revoked/
+    archived/expired only — never active/issuing/renewing/expiring, to
+    avoid deleting something the platform's own renewal automation
+    (due_certificates()) still relies on; expired is safe precisely
+    because that query never selects it.
 
     Imported/discovered certificates: deletable regardless of status.
     CertMgr was never the issuing/renewal authority for these — the row is

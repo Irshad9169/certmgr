@@ -414,8 +414,8 @@ export default function CertificatesPage() {
         <DialogContent>
           <Typography variant="body2" color="text.secondary">
             Removes the certificate record and material (if any) entirely — immediate and
-            irreversible. Platform-issued certificates must be failed/revoked/archived first;
-            any still active/in-progress will be skipped and reported as failed. Imported or
+            irreversible. Platform-issued certificates must be failed/revoked/archived/expired
+            first; any still active/in-progress will be skipped and reported as failed. Imported or
             discovered certificates can be removed regardless of status — this only drops
             CertMgr's tracking record, never the real certificate wherever it's deployed.
           </Typography>

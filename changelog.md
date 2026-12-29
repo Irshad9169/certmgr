@@ -645,6 +645,33 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.2] — 2026-12-29 — Fix platform-managed certificates stuck undeletable past expiry
+
+Found at test05: three Let's Encrypt-issued certificates sat with
+status `active`/`expiring` and Days already negative (expired 44-48
+days earlier), renewal_status `failed`, and no way to delete them —
+Delete requires `failed`/`revoked`/`archived` for platform-managed
+certs, none of which applied. Root cause: `renew_certificate()`'s
+failure branch only ever chose between ACTIVE and EXPIRING based on
+whether `valid_until` was in the future — never EXPIRED, even when it
+very much wasn't. The same bug was copied into `mark_stale_renewal_failed`
+and `cancel_renewal` (added in 1.6.9) while fixing a different issue.
+
+### Fixed
+- `_validity_based_status()` — shared three-way ACTIVE/EXPIRING/EXPIRED
+  check from the certificate's own `valid_until`, replacing the
+  ACTIVE-or-EXPIRING-only logic in all three call sites above.
+- `sync_expired_status()` — checked lazily on every certificate read
+  (list and detail), alongside `mark_stale_renewal_failed`: corrects any
+  certificate already stuck at active/expiring with a `valid_until` in
+  the past (including ones left over from before this fix). Never
+  touches revoked/failed/archived/renewing.
+- `EXPIRED` added to the deletable statuses for platform-managed
+  certificates — safe because `due_certificates()` (the renewal
+  scheduler's own eligibility query) never selects it.
+
+---
+
 ## [1.7.1] — 2026-12-29 — Archive superseded network-scan certs on rotation
 
 A host rotating from a single-domain certificate to a wildcard or

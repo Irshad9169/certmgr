@@ -30,7 +30,9 @@ from app.services.certificate_service import (
     issue_certificate,
     list_certificates,
     mark_stale_renewal_failed,
+    renew_certificate,
     revoke_certificate,
+    sync_expired_status,
     update_certificate,
 )
 from app.services.providers.base import IssueResult
@@ -279,6 +281,151 @@ def test_issue_failure_records_execution(db, admin_user, monkeypatch, tmp_path):
     )
     assert cert.status == "failed"
     assert "NXDOMAIN" in (cert.renewal_error or "")
+
+
+def test_renew_failure_on_an_already_expired_certificate_sets_expired(db, admin_user, monkeypatch, tmp_path):
+    """Regression test: a failed renewal used to only ever set
+    ACTIVE/EXPIRING, never EXPIRED, even when the certificate's own
+    valid_until had already passed — which left it permanently
+    undeletable (status not in _DELETABLE_STATUSES) despite being
+    genuinely dead (found at test05 2026-12-29: three certs stuck at
+    active/expiring with Days already negative and renewal_status
+    failed)."""
+    from datetime import timedelta
+
+    from app.services.providers.letsencrypt import LetsEncryptProvider
+
+    cert_obj, cert_pem, key_pem = _generate_self_signed(["already-expired.example.com"])
+    cert_file = tmp_path / "cert.pem"
+    cert_file.write_bytes(cert_pem)
+
+    def fake_issue(self, request):
+        return IssueResult(success=True, cert_path=str(cert_file), cert_name="already-expired.example.com",
+                           exit_code=0, stdout="", stderr="")
+
+    monkeypatch.setattr(LetsEncryptProvider, "issue", fake_issue)
+    cert = issue_certificate(
+        db, payload={"domains": ["already-expired.example.com"], "validation_method": "http-01",
+                     "key_type": "rsa2048", "email": "ops@corp.com", "auto_renew": True},
+        user=admin_user,
+    )
+    cert.valid_until = utcnow() - timedelta(days=44)
+    db.commit()
+
+    def fake_renew(self, cert_name, *, force=False, staging=False):
+        from app.services.providers.base import RenewResult
+
+        return RenewResult(success=False, exit_code=1, error="ACME challenge failed")
+
+    monkeypatch.setattr(LetsEncryptProvider, "renew", fake_renew)
+
+    renew_certificate(db, cert.id, user=admin_user)
+
+    assert cert.status == "expired"
+    assert cert.renewal_status == "failed"
+
+
+def test_renew_failure_still_within_threshold_sets_expiring(db, admin_user, monkeypatch, tmp_path):
+    from app.services.providers.letsencrypt import LetsEncryptProvider
+
+    cert_obj, cert_pem, key_pem = _generate_self_signed(["still-valid.example.com"])
+    cert_file = tmp_path / "cert.pem"
+    cert_file.write_bytes(cert_pem)
+
+    def fake_issue(self, request):
+        return IssueResult(success=True, cert_path=str(cert_file), cert_name="still-valid.example.com",
+                           exit_code=0, stdout="", stderr="")
+
+    monkeypatch.setattr(LetsEncryptProvider, "issue", fake_issue)
+    cert = issue_certificate(
+        db, payload={"domains": ["still-valid.example.com"], "validation_method": "http-01",
+                     "key_type": "rsa2048", "email": "ops@corp.com", "auto_renew": True},
+        user=admin_user,
+    )
+    from datetime import timedelta
+
+    cert.valid_until = utcnow() + timedelta(days=10)  # inside the (default 30d) renewal threshold
+    db.commit()
+
+    def fake_renew(self, cert_name, *, force=False, staging=False):
+        from app.services.providers.base import RenewResult
+
+        return RenewResult(success=False, exit_code=1, error="ACME challenge failed")
+
+    monkeypatch.setattr(LetsEncryptProvider, "renew", fake_renew)
+
+    renew_certificate(db, cert.id, user=admin_user)
+
+    assert cert.status == "expiring"  # still within validity, just not renewed yet
+
+
+def test_sync_expired_status_corrects_a_stale_active_certificate(db, sample_certificate):
+    from datetime import timedelta
+
+    cert = import_certificate(db, cert_data=sample_certificate["cert_pem"],
+                              key_data=sample_certificate["key_pem"])
+    cert.valid_until = utcnow() - timedelta(days=5)
+    db.commit()
+
+    sync_expired_status(db, cert)
+
+    assert cert.status == "expired"
+
+
+def test_sync_expired_status_leaves_a_still_valid_certificate_alone(db, sample_certificate):
+    cert = import_certificate(db, cert_data=sample_certificate["cert_pem"],
+                              key_data=sample_certificate["key_pem"])
+    assert cert.status == "active"
+
+    sync_expired_status(db, cert)
+
+    assert cert.status == "active"
+
+
+def test_sync_expired_status_never_overrides_revoked(db, sample_certificate):
+    from datetime import timedelta
+
+    cert = import_certificate(db, cert_data=sample_certificate["cert_pem"],
+                              key_data=sample_certificate["key_pem"])
+    cert.status = "revoked"
+    cert.valid_until = utcnow() - timedelta(days=5)
+    db.commit()
+
+    sync_expired_status(db, cert)
+
+    assert cert.status == "revoked"
+
+
+def test_delete_expired_platform_managed_certificate_allowed(db, admin_user, monkeypatch, tmp_path):
+    """expired is safe to delete — due_certificates() (the renewal
+    scheduler's own eligibility query) never selects it."""
+    from datetime import timedelta
+
+    from app.services.providers.letsencrypt import LetsEncryptProvider
+
+    cert_obj, cert_pem, key_pem = _generate_self_signed(["long-dead.example.com"])
+    cert_file = tmp_path / "cert.pem"
+    cert_file.write_bytes(cert_pem)
+
+    def fake_issue(self, request):
+        return IssueResult(success=True, cert_path=str(cert_file), cert_name="long-dead.example.com",
+                           exit_code=0, stdout="", stderr="")
+
+    monkeypatch.setattr(LetsEncryptProvider, "issue", fake_issue)
+    cert = issue_certificate(
+        db, payload={"domains": ["long-dead.example.com"], "validation_method": "http-01",
+                     "key_type": "rsa2048", "email": "ops@corp.com"},
+        user=admin_user,
+    )
+    cert.status = "expired"
+    cert.valid_until = utcnow() - timedelta(days=90)
+    db.commit()
+    cert_id = cert.id
+
+    delete_certificate(db, cert_id, user=admin_user)
+
+    with pytest.raises(NotFoundError):
+        get_certificate(db, cert_id)
 
 
 def test_revoke_flow(db, admin_user, monkeypatch, tmp_path):

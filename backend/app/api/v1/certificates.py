@@ -71,6 +71,7 @@ def list_certificates(
     )
     for row in rows:
         cert_service.mark_stale_renewal_failed(db, row)
+        cert_service.sync_expired_status(db, row)
     return PaginatedCertificates(
         items=[CertificateOut.model_validate(c) for c in rows],
         total=total, page=page, page_size=page_size,
@@ -82,6 +83,7 @@ def list_certificates(
 def get_certificate(certificate_id: int, db: DbSession, user: CurrentUser):
     cert = cert_service.get_certificate(db, certificate_id)
     cert_service.mark_stale_renewal_failed(db, cert)
+    cert_service.sync_expired_status(db, cert)
     return CertificateOut.model_validate(cert)
 
 

@@ -44,7 +44,7 @@ import type { Certificate, Deployment, Execution, Page } from '../types'
 import { ConfirmDialog, ErrorBox, Loading, PageHeader, StatusChip, Toast, daysColor } from '../components/Shared'
 import { useAuth } from '../lib/auth-context'
 
-const DELETABLE_STATUSES = ['failed', 'revoked', 'archived']
+const DELETABLE_STATUSES = ['failed', 'revoked', 'archived', 'expired']
 const USAGE_STATUSES = ['confirmed', 'different_certificate', 'unreachable', 'dns_failed', 'tls_failed', 'timeout']
 const USAGE_PORTS = [443, 8443, 9443]
 
@@ -822,7 +822,7 @@ export default function CertificateDetailPage() {
         <ConfirmDialog
           open={confirm === 'delete'}
           title="Permanently delete this certificate?"
-          body="This removes the certificate record and its material (if any) entirely — immediate and irreversible. Only failed, revoked, or archived certificates can be deleted."
+          body="This removes the certificate record and its material (if any) entirely — immediate and irreversible. Only failed, revoked, archived, or expired certificates can be deleted."
           confirmLabel="Delete"
           danger
           onConfirm={() => action.mutate()}
