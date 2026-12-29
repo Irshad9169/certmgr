@@ -116,9 +116,14 @@ def sync_all_from_godaddy(
         raise ValidationAppError(f"GoDaddy lookup failed: {exc}") from exc
 
     if candidates:
-        # str()-wrap: passing a bare dict as the sole %-arg makes logging treat
-        # it as a format-mapping instead of a value, which breaks a plain %s.
-        logger.warning("GoDaddy sync debug - sample candidate: %s", str(candidates[0]))
+        from collections import Counter
+
+        status_counts = Counter(c.get("certificateStatus") for c in candidates)
+        revoked_count = sum(1 for c in candidates if c.get("revokedAt"))
+        logger.warning(
+            "GoDaddy sync debug - %s candidates, status breakdown %s, %s have revokedAt set",
+            len(candidates), dict(status_counts), revoked_count,
+        )
 
     live = [c for c in candidates if c.get("certificateStatus") in _LIVE_STATUSES and not c.get("revokedAt")]
 
