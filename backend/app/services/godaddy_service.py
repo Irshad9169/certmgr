@@ -115,6 +115,11 @@ def sync_all_from_godaddy(
     except GoDaddyError as exc:
         raise ValidationAppError(f"GoDaddy lookup failed: {exc}") from exc
 
+    if candidates:
+        # str()-wrap: passing a bare dict as the sole %-arg makes logging treat
+        # it as a format-mapping instead of a value, which breaks a plain %s.
+        logger.warning("GoDaddy sync debug - sample candidate: %s", str(candidates[0]))
+
     live = [c for c in candidates if c.get("certificateStatus") in _LIVE_STATUSES and not c.get("revokedAt")]
 
     imported: list[dict[str, Any]] = []
