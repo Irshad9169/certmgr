@@ -73,6 +73,14 @@ CertMgr doesn't already track — already-imported certificates (matched by
 fingerprint) are skipped rather than duplicated, and the result reports how
 many were imported, skipped, or failed.
 
+## SAN inventory
+
+A dedicated **SAN Inventory** page (sidebar, next to Certificates) lists every
+certificate with its full SAN list and expiry, sorted soonest-expiring first
+— useful for scanning "what's on this cert and when does it die" without
+opening each certificate individually or hovering tooltips. Search filters by
+certificate name/domain or any individual SAN.
+
 ## Deploy to a server
 
 1. Add the server (hostname/IP, env, SSH auth method, cert directory, web server).

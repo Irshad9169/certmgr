@@ -13,6 +13,7 @@ import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import CertificatesPage from './pages/CertificatesPage'
 import CertificateDetailPage from './pages/CertificateDetailPage'
+import SanInventoryPage from './pages/SanInventoryPage'
 import IssueWizardPage from './pages/IssueWizardPage'
 import ImportPage from './pages/ImportPage'
 import ServersPage from './pages/ServersPage'
@@ -78,6 +79,7 @@ function GuardedRoutes() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/certificates" element={<CertificatesPage />} />
         <Route path="/certificates/:id" element={<CertificateDetailPage />} />
+        <Route path="/san-inventory" element={<SanInventoryPage />} />
         <Route path="/issue" element={<IssueWizardPage />} />
         <Route path="/import" element={<ImportPage />} />
         <Route path="/servers" element={<ServersPage />} />

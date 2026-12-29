@@ -32,6 +32,7 @@ import HistoryIcon from '@mui/icons-material/History'
 import GroupIcon from '@mui/icons-material/Group'
 import SettingsIcon from '@mui/icons-material/Settings'
 import FactCheckIcon from '@mui/icons-material/FactCheck'
+import ListAltIcon from '@mui/icons-material/ListAlt'
 import DescriptionIcon from '@mui/icons-material/Description'
 import SmartToyIcon from '@mui/icons-material/SmartToy'
 import LogoutIcon from '@mui/icons-material/Logout'
@@ -51,6 +52,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: <DashboardIcon /> },
   { to: '/certificates', label: 'Certificates', icon: <VerifiedUserIcon /> },
+  { to: '/san-inventory', label: 'SAN Inventory', icon: <ListAltIcon /> },
   { to: '/issue', label: 'Issue Wizard', icon: <AddCircleIcon /> },
   { to: '/import', label: 'Import', icon: <FileUploadIcon /> },
   { to: '/servers', label: 'Servers', icon: <DnsIcon /> },

@@ -645,6 +645,21 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.4] — 2026-12-29 — SAN Inventory page
+
+A dedicated, searchable view of every certificate's full SAN list and
+expiry — previously the only way to see a certificate's full SAN list
+was a hover tooltip on the Certificates table.
+
+### Added
+- **SAN Inventory** page (`/san-inventory`, sidebar next to Certificates):
+  one row per certificate showing its full SAN list as chips, expiry
+  date, days remaining, and status, sorted soonest-expiring first.
+  Client-side search filters by certificate name/domain or any SAN.
+  Clicking a row opens that certificate's detail page.
+
+---
+
 ## [1.7.3] — 2026-12-29 — Bulk-sync certificates from a GoDaddy account
 
 Previously, pulling a certificate from GoDaddy required already knowing its
