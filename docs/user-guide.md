@@ -79,7 +79,9 @@ A dedicated **SAN Inventory** page (sidebar, next to Certificates) lists every
 certificate with its full SAN list and expiry, sorted soonest-expiring first
 — useful for scanning "what's on this cert and when does it die" without
 opening each certificate individually or hovering tooltips. Search filters by
-certificate name/domain or any individual SAN.
+certificate name/domain or any individual SAN. **Export CSV** downloads
+whatever's currently on screen (respecting the search filter), one row per
+SAN, so a wildcard/multi-SAN certificate spans multiple rows.
 
 ## Deploy to a server
 

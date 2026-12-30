@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
   Box,
+  Button,
   Chip,
   Paper,
   Table,
@@ -14,9 +15,29 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { api } from '../lib/api'
+import DownloadIcon from '@mui/icons-material/Download'
+import { api, downloadBlob } from '../lib/api'
 import { ErrorBox, Loading, PageHeader, StatusChip, daysColor } from '../components/Shared'
 import type { Certificate, Page } from '../types'
+
+function csvCell(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+function exportRowsToCsv(rows: Certificate[]) {
+  const header = ['Certificate', 'SAN', 'Expiry', 'Days remaining', 'Status']
+  const lines = [header.map(csvCell).join(',')]
+  for (const cert of rows) {
+    const name = cert.cert_name || cert.domain
+    const expiry = cert.valid_until ? new Date(cert.valid_until).toLocaleDateString() : ''
+    const days = cert.days_remaining ?? ''
+    const sans = cert.sans.length ? cert.sans : ['']
+    for (const san of sans) {
+      lines.push([name, san, expiry, String(days), cert.status].map(csvCell).join(','))
+    }
+  }
+  downloadBlob(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' }), 'san-inventory.csv')
+}
 
 export default function SanInventoryPage() {
   const navigate = useNavigate()
@@ -51,13 +72,24 @@ export default function SanInventoryPage() {
         subtitle="Every certificate with its full list of SANs and expiry, sorted soonest-expiring first"
       />
 
-      <TextField
-        label="Search certificate or SAN"
-        size="small"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        sx={{ mb: 2, width: 360 }}
-      />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
+        <TextField
+          label="Search certificate or SAN"
+          size="small"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          sx={{ width: 360 }}
+        />
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<DownloadIcon />}
+          disabled={rows.length === 0}
+          onClick={() => exportRowsToCsv(rows)}
+        >
+          Export CSV
+        </Button>
+      </Box>
 
       {isLoading && <Loading />}
       {error && <ErrorBox message="Failed to load certificates" onRetry={refetch} />}

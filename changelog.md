@@ -645,6 +645,18 @@ to reach them. Same bug class as the stuck-DiscoveryRun issue fixed in
 
 ---
 
+## [1.7.5] — 2026-12-30 — SAN Inventory CSV export
+
+### Added
+- **Export CSV** button on the SAN Inventory page. Downloads whatever's
+  currently on screen (respects the search filter), one row per SAN
+  rather than one row per certificate, so a wildcard/multi-SAN
+  certificate's export spans multiple rows — matches the page's own
+  Cert → SAN → Expiry framing better than the generic inventory report
+  (which comma-joins SANs into a single cell).
+
+---
+
 ## [1.7.4] — 2026-12-29 — SAN Inventory page
 
 A dedicated, searchable view of every certificate's full SAN list and
